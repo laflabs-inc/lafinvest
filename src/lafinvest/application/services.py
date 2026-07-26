@@ -80,7 +80,4 @@ class ResponseService:
             return "검증 결과 중대한 문제가 발견되었습니다."
         if verification.status is VerificationStatus.WARNING:
             return "검증은 완료됐지만 확인이 필요한 경고가 있습니다."
-        return (
-            "현재 연결된 데이터와 엔진만으로는 요청된 검증을 "
-            "완료할 수 없습니다."
-        )
+        return "현재 연결된 데이터와 엔진만으로는 요청된 검증을 완료할 수 없습니다."
