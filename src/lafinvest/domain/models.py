@@ -11,6 +11,12 @@ class VerificationStatus(StrEnum):
     INCONCLUSIVE = "inconclusive"
 
 
+class VerificationBasis(StrEnum):
+    INPUT_ONLY = "input_only"
+    SOURCE_REFERENCED = "source_referenced"
+    SOURCE_SNAPSHOT = "source_snapshot"
+
+
 class Severity(StrEnum):
     INFO = "info"
     LOW = "low"
@@ -28,16 +34,45 @@ class CheckType(StrEnum):
     INTERNAL_CONSISTENCY = "internal_consistency"
 
 
+class SourceType(StrEnum):
+    REGULATORY_FILING = "regulatory_filing"
+    ISSUER_DISCLOSURE = "issuer_disclosure"
+    MACRO_DATA = "macro_data"
+    CUSTOMER_DOCUMENT = "customer_document"
+    THIRD_PARTY = "third_party"
+
+
+class SourceAuthority(StrEnum):
+    PRIMARY = "primary"
+    CUSTOMER = "customer"
+    SECONDARY = "secondary"
+
+
+@dataclass(frozen=True, slots=True)
+class EvidenceSource:
+    id: str
+    provider: str
+    source_type: SourceType
+    authority: SourceAuthority
+    uri: str
+    published_at: datetime | None = None
+    retrieved_at: datetime | None = None
+    content_hash: str | None = None
+    revision: str | None = None
+
+
 @dataclass(frozen=True, slots=True)
 class Finding:
     id: str
     category: str
     severity: Severity
     explanation: str
+    check: CheckType
     claim_text: str | None = None
     expected: Any | None = None
     actual: Any | None = None
     deterministic: bool = False
+    evidence_source_ids: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,14 +88,19 @@ class VerificationSummary:
 class Verification:
     id: str
     status: VerificationStatus
-    score: float
+    score: float | None
+    basis: VerificationBasis
     policy: str
     checks: tuple[CheckType, ...]
+    resolved_checks: tuple[CheckType, ...]
+    unresolved_checks: tuple[CheckType, ...]
     summary: VerificationSummary
     findings: tuple[Finding, ...]
+    sources: tuple[EvidenceSource, ...]
+    limitations: tuple[str, ...]
     as_of: datetime
     created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
-    engine_version: str = "baseline-0.1.0"
+    engine_version: str = "baseline-0.2.0"
 
 
 @dataclass(frozen=True, slots=True)
