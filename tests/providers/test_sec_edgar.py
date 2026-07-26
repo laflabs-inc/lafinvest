@@ -16,7 +16,6 @@ from lafinvest.providers.sec_edgar import (
     parse_sec_filing_uri,
 )
 
-
 SUBMISSIONS_PAYLOAD = {
     "cik": "320193",
     "name": "Example Corp",
