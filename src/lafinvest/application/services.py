@@ -10,6 +10,7 @@ from lafinvest.domain.models import (
     Verification,
     VerificationStatus,
 )
+from lafinvest.providers.registry import EvidenceResolver
 
 
 def new_id(prefix: str) -> str:
@@ -32,10 +33,12 @@ class ResponseService:
         responses: ResponseRepository,
         verifications: VerificationRepository,
         engine: VerificationEngine | None = None,
+        evidence_resolver: EvidenceResolver | None = None,
     ) -> None:
         self.responses = responses
         self.verifications = verifications
         self.engine = engine or VerificationEngine()
+        self.evidence_resolver = evidence_resolver or EvidenceResolver()
 
     async def create(
         self,
@@ -48,11 +51,12 @@ class ResponseService:
         as_of: datetime,
         metadata: dict[str, str],
     ) -> tuple[Response, Verification]:
+        resolved_sources = await self.evidence_resolver.resolve_all(sources)
         verification = self.engine.verify(
             verification_id=new_id("ver"),
             checks=checks,
             policy=policy,
-            sources=sources,
+            sources=resolved_sources,
             as_of=as_of,
             finding_id_factory=new_id,
         )

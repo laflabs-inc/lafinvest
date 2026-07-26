@@ -7,6 +7,8 @@ from lafinvest.domain.models import (
     CheckType,
     Severity,
     SourceAuthority,
+    SourceResolutionStatus,
+    SourceTimestampBasis,
     SourceType,
     VerificationBasis,
     VerificationStatus,
@@ -24,6 +26,7 @@ class SourceRequest(BaseModel):
     published_at: datetime | None = None
     retrieved_at: datetime | None = None
     content_hash: str | None = Field(default=None, max_length=128)
+    metadata_hash: str | None = Field(default=None, max_length=128)
     revision: str | None = Field(default=None, max_length=100)
 
     @field_validator("published_at", "retrieved_at")
@@ -69,7 +72,11 @@ class EvidenceSourceSchema(BaseModel):
     published_at: datetime | None = None
     retrieved_at: datetime | None = None
     content_hash: str | None = None
+    metadata_hash: str | None = None
     revision: str | None = None
+    resolution_status: SourceResolutionStatus
+    resolution_error: str | None = None
+    timestamp_basis: SourceTimestampBasis
 
 
 class FindingSchema(BaseModel):

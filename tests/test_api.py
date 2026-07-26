@@ -149,6 +149,38 @@ def test_verification_resource_exposes_basis_and_sources(client: TestClient) -> 
     fetched = client.get(f"/v1/verifications/{verification_id}")
     assert fetched.status_code == 200
     body = fetched.json()
-    assert body["engine"]["version"] == "baseline-0.2.0"
+    assert body["engine"]["version"] == "baseline-0.3.0"
     assert body["basis"] == "source_referenced"
     assert body["sources"][0]["provider"] == "fred"
+
+
+def test_unconfigured_sec_provider_is_explicitly_inconclusive(client: TestClient) -> None:
+    response = client.post(
+        "/v1/responses",
+        json={
+            "input": "SEC 공시 시점 검증",
+            "task": {
+                "checks": ["point_in_time"],
+                "as_of": "2026-03-01T00:00:00Z",
+            },
+            "sources": [
+                {
+                    "provider": "sec_edgar",
+                    "source_type": "regulatory_filing",
+                    "authority": "primary",
+                    "uri": "sec://filing/320193/0000320193-26-000001",
+                }
+            ],
+        },
+    )
+    body = response.json()
+    result = body["output"][0]
+    assert result["status"] == "inconclusive"
+    verification_id = result["verification_id"]
+
+    verification = client.get(f"/v1/verifications/{verification_id}").json()
+    assert verification["sources"][0]["resolution_status"] == "unavailable"
+    assert verification["sources"][0]["resolution_error"] == "provider_not_configured"
+    assert any(
+        finding["category"] == "evidence_resolution_failed" for finding in verification["findings"]
+    )

@@ -1,0 +1,86 @@
+import asyncio
+
+import httpx
+from fastapi.testclient import TestClient
+
+from lafinvest.application.services import ResponseService
+from lafinvest.infrastructure.memory import (
+    InMemoryResponseRepository,
+    InMemoryVerificationRepository,
+)
+from lafinvest.main import create_app
+from lafinvest.providers.registry import EvidenceResolver
+from lafinvest.providers.sec_edgar import SecEdgarClient, SecEdgarProvider
+
+SUBMISSIONS_PAYLOAD = {
+    "cik": "320193",
+    "name": "Example Corp",
+    "filings": {
+        "recent": {
+            "accessionNumber": ["0000320193-26-000001"],
+            "filingDate": ["2026-02-20"],
+            "reportDate": ["2025-12-31"],
+            "acceptanceDateTime": ["20260220143000"],
+            "form": ["10-K"],
+            "primaryDocument": ["example-20251231.htm"],
+        }
+    },
+}
+
+
+def test_sec_reference_is_resolved_before_point_in_time_verification() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=SUBMISSIONS_PAYLOAD)
+
+    http_client = httpx.AsyncClient(
+        base_url="https://data.sec.gov",
+        transport=httpx.MockTransport(handler),
+    )
+    sec_client = SecEdgarClient(
+        user_agent="LafLabs test@example.com",
+        client=http_client,
+    )
+    service = ResponseService(
+        InMemoryResponseRepository(),
+        InMemoryVerificationRepository(),
+        evidence_resolver=EvidenceResolver((SecEdgarProvider(sec_client),)),
+    )
+
+    with TestClient(create_app(response_service=service)) as client:
+        created = client.post(
+            "/v1/responses",
+            json={
+                "input": "SEC 10-K 공개 시점 검증",
+                "task": {
+                    "checks": ["point_in_time"],
+                    "policy": "standard",
+                    "as_of": "2026-02-21T00:00:00Z",
+                },
+                "sources": [
+                    {
+                        "provider": "sec_edgar",
+                        "source_type": "regulatory_filing",
+                        "authority": "primary",
+                        "uri": "sec://filing/320193/0000320193-26-000001",
+                    }
+                ],
+            },
+        )
+        assert created.status_code == 201
+        result = created.json()["output"][0]
+        assert result["status"] == "passed"
+        assert result["basis"] == "source_referenced"
+        assert result["resolved_checks"] == ["point_in_time"]
+
+        verification = client.get(f"/v1/verifications/{result['verification_id']}").json()
+        source = verification["sources"][0]
+        assert source["resolution_status"] == "resolved"
+        assert source["timestamp_basis"] == "sec_acceptance_estimate"
+        assert source["content_hash"] is None
+        assert source["metadata_hash"].startswith("sha256:")
+        assert any(
+            finding["category"] == "estimated_publication_time"
+            for finding in verification["findings"]
+        )
+
+    asyncio.run(http_client.aclose())
