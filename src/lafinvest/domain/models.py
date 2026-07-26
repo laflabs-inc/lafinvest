@@ -48,6 +48,17 @@ class SourceAuthority(StrEnum):
     SECONDARY = "secondary"
 
 
+class SourceResolutionStatus(StrEnum):
+    PROVIDED = "provided"
+    RESOLVED = "resolved"
+    UNAVAILABLE = "unavailable"
+
+
+class SourceTimestampBasis(StrEnum):
+    PROVIDED = "provided"
+    SEC_ACCEPTANCE_ESTIMATE = "sec_acceptance_estimate"
+
+
 @dataclass(frozen=True, slots=True)
 class EvidenceSource:
     id: str
@@ -58,7 +69,11 @@ class EvidenceSource:
     published_at: datetime | None = None
     retrieved_at: datetime | None = None
     content_hash: str | None = None
+    metadata_hash: str | None = None
     revision: str | None = None
+    resolution_status: SourceResolutionStatus = SourceResolutionStatus.PROVIDED
+    resolution_error: str | None = None
+    timestamp_basis: SourceTimestampBasis = SourceTimestampBasis.PROVIDED
 
 
 @dataclass(frozen=True, slots=True)
@@ -100,7 +115,7 @@ class Verification:
     limitations: tuple[str, ...]
     as_of: datetime
     created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
-    engine_version: str = "baseline-0.2.0"
+    engine_version: str = "baseline-0.3.0"
 
 
 @dataclass(frozen=True, slots=True)

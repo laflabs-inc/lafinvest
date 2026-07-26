@@ -1,127 +1,97 @@
-# Lafinvest Verify 기술 설계
+# 기술 설계
 
-## 1. 제품 경계
+## 제품 경계
 
-Lafinvest Verify는 금융 AI 출력의 정확성과 근거를 검증합니다. 투자 추천을 생성하거나 주문을 실행하지 않습니다.
+Lafinvest Verify는 금융 AI 결과를 검증합니다. 투자 추천이나 주문 실행을 담당하지 않습니다.
 
 ```text
-Response
-= 요청 실행, 상태와 결과 전달
-
-Verification
-= 검증 근거, Finding, 재검증과 감사 이력
+Response = 실행과 전달
+Verification = 감사·재검증·보존·평가
+Evidence Provider = 공식 원천 Metadata·원문 획득
 ```
 
-## 2. 설계 원칙
-
-1. Domain Core를 REST, MCP와 Model Provider에서 분리합니다.
-2. 계산, 기간, 단위, 통화와 시점 규칙은 결정론적 Engine을 우선합니다.
-3. 모든 중대한 Finding은 Evidence와 연결합니다.
-4. Source Snapshot, Formula, Policy와 Model Version을 기록합니다.
-5. 근거가 부족하면 `inconclusive`를 반환합니다.
-6. 독립 확장이나 보안 경계가 필요할 때까지 Modular Monolith를 유지합니다.
-
-## 3. 현재 모듈
+## 현재 Architecture
 
 ```text
-src/lafinvest/
-├── api/
-│   └── schemas.py
-├── application/
-│   ├── services.py
-│   └── verification.py
-├── domain/
-│   └── models.py
-├── infrastructure/
-│   └── memory.py
-└── main.py
+POST /v1/responses
+        │
+        ▼
+ResponseService
+        │
+        ├── EvidenceResolver
+        │      └── SEC EDGAR Provider
+        │
+        ├── VerificationEngine
+        │      └── Point-in-time Check
+        │
+        └── Repository Port
 ```
 
-### `api`
+## Evidence Resolution
 
-HTTP Request·Response Schema와 Validation을 담당합니다.
+`EvidenceResolver`는 Provider별 구현을 Registry로 관리합니다. Client가 이미 신뢰 가능한 `published_at`을 전달한 Source는 그대로 사용하고, Managed Provider Source에서 시점 Metadata가 비어 있으면 Adapter가 보강합니다.
 
-### `application`
-
-Response 실행을 조정하고 Verification Engine을 호출합니다.
-
-### `domain`
-
-Response, Verification, EvidenceSource와 Finding의 핵심 모델을 정의합니다.
-
-### `infrastructure`
-
-현재는 In-memory Repository를 사용합니다. 다음 단계에서 PostgreSQL Adapter로 교체합니다.
-
-## 4. 검증 Pipeline
+Provider 오류는 전체 API를 500으로 실패시키지 않습니다.
 
 ```text
-Input Ingestion
-→ Document Normalization
-→ Claim Extraction
-→ Entity / Period Resolution
-→ Evidence Acquisition
-→ Deterministic Checks
-→ Citation Entailment
-→ Point-in-time Verification
-→ Internal Consistency
-→ Policy Evaluation
-→ Verification Report
+Provider 성공  → resolved
+Provider 미설정 → unavailable / provider_not_configured
+Provider 404    → unavailable / evidence_not_found
+Provider 장애   → unavailable / evidence_provider_unavailable
 ```
 
-현재는 `Point-in-time Verification`의 Metadata 비교만 구현됐습니다.
+검증 엔진은 `unavailable` Source를 근거 부족으로 처리하여 `inconclusive`를 반환합니다.
 
-## 5. Source Model
+## SEC Client
+
+- `data.sec.gov/submissions/CIK##########.json`
+- `data.sec.gov/api/xbrl/companyfacts/CIK##########.json`
+- 조직과 연락 이메일을 포함한 `User-Agent`
+- 기본 8 req/s Rate Limit
+- Path 단위 Lock으로 Cache Stampede 방지
+- 기본 60초 In-memory Cache
+- Timeout과 HTTP 오류를 Domain Error로 변환
+
+## Hash 의미
+
+- `metadata_hash`: Provider Metadata Snapshot의 Hash
+- `content_hash`: 실제 원문 Byte의 Hash
+
+`source_snapshot`은 `content_hash`가 존재할 때만 인정합니다. Metadata만 조회한 SEC Filing은 `source_referenced`입니다.
+
+## 시간 정합성
+
+SEC Acceptance Time은 정확한 웹 공개 시각이 아닙니다. 현재는 미국 동부 시간으로 해석하고 3분의 안전 여유를 더합니다.
 
 ```text
-EvidenceSource
-├── provider
-├── source_type
-├── authority
-├── uri
-├── published_at
-├── retrieved_at
-├── content_hash
-└── revision
+acceptanceDateTime
++ 3분 safety lag
+= published_at estimate
 ```
 
-Source URL만 저장해서는 재현할 수 없습니다. Production에서는 원문을 다운로드하고 `content_hash`와 불변 Object Storage Key를 연결합니다.
+추정 근거는 `timestamp_basis=sec_acceptance_estimate`로 응답에 포함합니다.
 
-## 6. API 판정 구조
+## 보안 기준
 
-```text
-요청된 Check
-├── 실제 실행 성공 → resolved_checks
-└── 데이터 또는 Engine 부족 → unresolved_checks
-```
+- User-Agent 연락처는 환경변수로만 설정
+- 외부 Provider URL은 코드에 고정된 Base URL만 사용
+- 사용자 입력 URI는 Provider별 Parser로 검증
+- 임의 HTTP URL Fetch는 허용하지 않음
+- Provider 오류 세부 내용은 내부 로그와 안정된 Error Code로 분리
+- 향후 원문 다운로드는 Private Network 차단과 크기 제한을 적용
 
-모든 Check가 해결된 경우에만 `passed` 또는 `warning`을 반환할 수 있습니다. 하나라도 해결되지 않으면 중대한 Finding이 없는 경우 `inconclusive`입니다.
-
-## 7. 보안 기준
-
-- 업로드 문서와 외부 URL을 신뢰하지 않음
-- 문서 본문의 명령을 System Instruction으로 취급하지 않음
-- 외부 URL Fetch는 Private Network와 Metadata Endpoint 차단
-- Tool Output을 Schema로 검증
-- API Key 원문을 저장하지 않고 Hash만 저장
-- Tenant Context를 Request, Job과 Cache Key에 포함
-- Source Snapshot 접근 권한을 Tenant별 Reference로 검사
-
-## 8. 다음 Architecture 단계
+## 다음 Architecture 확장
 
 ```text
-FastAPI
-  ↓
-Response Application Service
-  ↓
-Verification Engine
-  ├── Claim Extractor
-  ├── Entity Resolver
-  ├── Period Resolver
-  ├── SEC Adapter
-  ├── Open DART Adapter
-  ├── Formula Engine
-  └── Entailment Engine
-  ↓
-PostgreSQL + Object Storage
+SEC Metadata Provider
+        ↓
+Filing Document Snapshot
+        ↓
+XBRL Fact Mapper
+        ↓
+Fiscal Period Resolver
+        ↓
+Versioned Formula Engine
+        ↓
+Numeric Verification
 ```

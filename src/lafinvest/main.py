@@ -1,5 +1,5 @@
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator, Callable
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import asdict
 
 from fastapi import FastAPI, HTTPException, Request, status
@@ -16,19 +16,49 @@ from lafinvest.api.schemas import (
     VerificationSummarySchema,
 )
 from lafinvest.application.services import ResponseService, new_id
+from lafinvest.config import Settings
 from lafinvest.domain.models import EvidenceSource, Finding, Response, Verification
 from lafinvest.infrastructure.memory import (
     InMemoryResponseRepository,
     InMemoryVerificationRepository,
 )
+from lafinvest.providers.base import EvidenceProvider
+from lafinvest.providers.registry import EvidenceResolver
+from lafinvest.providers.sec_edgar import SecEdgarClient, SecEdgarProvider
 
 
-@asynccontextmanager
-async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    app.state.response_service = ResponseService(
-        InMemoryResponseRepository(), InMemoryVerificationRepository()
-    )
-    yield
+def _build_lifespan(
+    settings: Settings,
+    response_service: ResponseService | None,
+) -> Callable[[FastAPI], AbstractAsyncContextManager[None]]:
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        sec_client: SecEdgarClient | None = None
+        if response_service is not None:
+            app.state.response_service = response_service
+        else:
+            providers: tuple[EvidenceProvider, ...] = ()
+            if settings.sec_user_agent:
+                sec_client = SecEdgarClient(
+                    user_agent=settings.sec_user_agent,
+                    base_url=settings.sec_base_url,
+                    timeout_seconds=settings.sec_timeout_seconds,
+                    requests_per_second=settings.sec_requests_per_second,
+                    cache_ttl_seconds=settings.sec_cache_ttl_seconds,
+                )
+                providers = (SecEdgarProvider(sec_client),)
+            app.state.response_service = ResponseService(
+                InMemoryResponseRepository(),
+                InMemoryVerificationRepository(),
+                evidence_resolver=EvidenceResolver(providers),
+            )
+        try:
+            yield
+        finally:
+            if sec_client is not None:
+                await sec_client.aclose()
+
+    return lifespan
 
 
 def finding_output(finding: Finding) -> FindingSchema:
@@ -87,12 +117,17 @@ def verification_output(verification: Verification) -> VerificationSchema:
     )
 
 
-def create_app() -> FastAPI:
+def create_app(
+    *,
+    settings: Settings | None = None,
+    response_service: ResponseService | None = None,
+) -> FastAPI:
+    resolved_settings = settings or Settings()
     app = FastAPI(
         title="Lafinvest Verify API",
-        version="0.2.0",
+        version="0.3.0",
         description="근거 중심 금융 AI 검증 인프라",
-        lifespan=lifespan,
+        lifespan=_build_lifespan(resolved_settings, response_service),
     )
 
     @app.get("/healthz")
@@ -116,6 +151,7 @@ def create_app() -> FastAPI:
                 published_at=source.published_at,
                 retrieved_at=source.retrieved_at,
                 content_hash=source.content_hash,
+                metadata_hash=source.metadata_hash,
                 revision=source.revision,
             )
             for source in body.sources

@@ -2,59 +2,21 @@
 
 Lafinvest Verify는 금융 AI가 생성한 분석의 **수치, 기간, 인용 근거, 정보 공개 시점과 내부 일관성**을 검증하기 위한 API 인프라입니다.
 
-> Lafinvest Verify는 투자자문, 종목 추천 또는 주문 실행 서비스가 아닙니다. 검증 가능한 근거가 부족하면 성공으로 간주하지 않고 `inconclusive`를 반환합니다.
+> 투자자문, 종목 추천 또는 주문 실행 서비스가 아닙니다. 검증 가능한 근거가 부족하면 성공으로 처리하지 않고 `inconclusive`를 반환합니다.
 
 ## 현재 구현 상태
 
-현재 버전은 제품의 API 계약과 도메인 경계를 검증하기 위한 기초 구현입니다.
-
-| 검증 항목 | 현재 상태 | 검증 근거 |
+| 영역 | 상태 | 근거 |
 |---|---|---|
-| `point_in_time` | 부분 지원 | 요청의 `as_of`와 Source의 `published_at` 비교 |
-| `numeric_accuracy` | 미지원 | SEC/DART Fact 및 Formula Engine 필요 |
-| `period_consistency` | 미지원 | Fiscal Period Resolver 필요 |
-| `citation_entailment` | 미지원 | 원문 Snapshot 및 Entailment Engine 필요 |
-| `claims` | 미지원 | Claim Extraction Engine 필요 |
-| `internal_consistency` | 미지원 | Claim Graph 필요 |
+| Responses 스타일 API | 지원 | `POST /v1/responses` |
+| `point_in_time` | 지원 | `as_of`와 Source 공개 시점 비교 |
+| SEC Filing Metadata 보강 | 지원 | SEC Submissions API의 CIK·Accession Metadata |
+| SEC Company Facts 조회 Client | 기반 구현 | 수치 정규화·Formula 연결 전 |
+| 수치 정확도 | 미지원 | XBRL Fact Mapper와 Formula Engine 필요 |
+| 기간 일관성 | 미지원 | Fiscal Period Resolver 필요 |
+| 인용 적합성 | 미지원 | Filing 원문 Snapshot과 Entailment Engine 필요 |
 
-기존의 “백분율이 -100%~100% 밖이면 오류”라는 임시 규칙은 제거했습니다. 성장률, 수익률과 일부 재무 비율은 100%를 초과하거나 -100% 미만일 수 있으므로, 문맥과 공식 원천 데이터 없이 오류로 판정하면 안 됩니다.
-
-## 검증 데이터 우선순위
-
-1. **규제기관 원문** — SEC EDGAR, Open DART
-2. **기업 공식 원문** — 기업 IR 공시, 실적발표 자료
-3. **공식 거시경제 데이터** — FRED, ALFRED
-4. **고객 제공 자료** — 내부 보고서, 자체 데이터베이스
-5. **제3자 데이터** — 뉴스, Consensus, 시장 데이터는 보조 근거로 사용
-
-시장 가격 데이터는 라이선스와 시점 정합성 문제가 있으므로 공식 Provider 계약 전까지 검증의 기본 원천으로 사용하지 않습니다.
-
-자세한 내용은 [검증 데이터 설계](docs/data-sources.md)와 [검증 판정 정책](docs/verification-policy.md)을 참고하세요.
-
-## 핵심 구조
-
-- Responses 스타일의 `POST /v1/responses`
-- 영속 가능한 `Verification` 도메인 리소스
-- 검증 근거 수준을 나타내는 `basis`
-- 완료된 검사와 미완료 검사를 분리하는 `resolved_checks`, `unresolved_checks`
-- 근거 부족 시 `score: null`과 `inconclusive` 반환
-- FastAPI 기반 Modular Monolith
-- 현재는 In-memory Repository 사용
-
-```text
-HTTP / SDK / MCP Adapter
-          │
-          ▼
-   Responses API
-          │
-          ▼
-Response Orchestrator
-          │
-          ├── Verification Engine
-          ├── Evidence Provider
-          ├── Deterministic Calculator
-          └── Repository Port
-```
+SEC Adapter는 `sec://filing/{cik}/{accession_number}` 형식의 Source를 공식 Submissions API로 확인하여 `published_at`, `revision`, `metadata_hash`를 보강합니다. 원문 문서 자체는 아직 저장하지 않으므로 `content_hash`는 생성하지 않으며, 검증 근거 수준도 `source_snapshot`이 아니라 `source_referenced`로 유지합니다.
 
 ## 빠른 시작
 
@@ -74,6 +36,18 @@ pip install -e ".[dev]"
 uvicorn lafinvest.main:app --reload
 ```
 
+## SEC EDGAR 설정
+
+SEC는 자동화 요청에 조직명과 연락 가능한 이메일이 포함된 `User-Agent`를 요구합니다.
+
+```env
+LAFINVEST_SEC_USER_AGENT=LafLabs Inc. engineering@example.com
+LAFINVEST_SEC_REQUESTS_PER_SECOND=8
+LAFINVEST_SEC_CACHE_TTL_SECONDS=60
+```
+
+연락처가 설정되지 않으면 SEC Provider는 비활성화되며, SEC Source 요청은 `provider_not_configured`와 함께 `inconclusive`로 처리됩니다.
+
 ## 요청 예시
 
 ```bash
@@ -81,38 +55,41 @@ curl -X POST http://localhost:8000/v1/responses \
   -H 'Content-Type: application/json' \
   -d '{
     "model": "lafinvest-verify-1",
-    "input": "2025년 말 당시 공개된 자료만 사용한 분석입니다.",
+    "input": "해당 10-K가 분석 기준일 전에 공개되었는지 검증해줘.",
     "task": {
       "type": "financial_verification",
       "checks": ["point_in_time"],
-      "policy": "strict",
-      "as_of": "2025-12-31T00:00:00Z"
+      "policy": "standard",
+      "as_of": "2026-03-01T00:00:00Z"
     },
     "sources": [
       {
-        "id": "src_sec_001",
         "provider": "sec_edgar",
         "source_type": "regulatory_filing",
         "authority": "primary",
-        "uri": "sec://0000000000/10-k/2026",
-        "published_at": "2026-01-29T21:00:00Z",
-        "content_hash": "sha256:abc123"
+        "uri": "sec://filing/320193/0000320193-26-000001"
       }
     ]
   }'
 ```
 
-위 요청은 분석 기준일 이후 공개된 Source를 포함하므로 `future_information_detected`로 실패합니다.
+## SEC 시점 처리의 한계
+
+SEC는 Filing의 정확한 웹 공개 시각을 제공하지 않습니다. Lafinvest는 `acceptanceDateTime`을 미국 동부 시간으로 해석한 뒤 3분의 안전 여유를 더해 `published_at` 추정값을 생성합니다.
+
+- `standard`: 추정값 사용을 `info` Finding으로 기록하고 검사를 완료합니다.
+- `strict`: 추정값 사용을 `low` Finding으로 기록하여 `warning`을 반환합니다.
+- Acceptance Time이 없으면 시점 검증을 완료하지 않고 `inconclusive`를 반환합니다.
 
 ## 검증 근거 수준
 
 | `basis` | 의미 |
 |---|---|
-| `input_only` | 원천 자료 없이 입력 텍스트만 전달됨 |
-| `source_referenced` | Source URI와 Metadata는 있으나 원문 Snapshot이 고정되지 않음 |
-| `source_snapshot` | 모든 Source에 Content Hash가 있어 동일 원문을 재현할 수 있음 |
+| `input_only` | 원천 자료 없이 입력 텍스트만 존재 |
+| `source_referenced` | Source Metadata 또는 URI는 있으나 원문 Snapshot이 고정되지 않음 |
+| `source_snapshot` | 모든 Source 원문에 `content_hash`가 있어 동일 내용 재현 가능 |
 
-Production 금융 검증에서는 `source_snapshot`을 목표로 합니다.
+`metadata_hash`는 Provider Metadata의 재현성을 위한 값이며 원문 `content_hash`를 대체하지 않습니다.
 
 ## API
 
@@ -124,21 +101,14 @@ GET  /v1/models
 GET  /healthz
 ```
 
-## 개발 명령어
-
-```bash
-make install
-make run
-make check
-```
-
 ## 문서
 
 - [기술 설계](docs/technical-design.md)
 - [검증 데이터 설계](docs/data-sources.md)
 - [검증 판정 정책](docs/verification-policy.md)
 - [성능 및 비용 최적화](docs/optimization.md)
-- [로드맵](docs/roadmap.md)
+- [개발 로드맵](docs/roadmap.md)
 - [ADR-0001: Responses API](docs/adr/0001-responses-api.md)
+- [ADR-0002: SEC Evidence Provider](docs/adr/0002-sec-evidence-provider.md)
 
 Copyright © LafLabs Inc. All rights reserved.

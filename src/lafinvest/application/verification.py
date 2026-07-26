@@ -6,6 +6,8 @@ from lafinvest.domain.models import (
     EvidenceSource,
     Finding,
     Severity,
+    SourceResolutionStatus,
+    SourceTimestampBasis,
     Verification,
     VerificationBasis,
     VerificationStatus,
@@ -18,7 +20,7 @@ SUPPORTED_CHECKS = frozenset({CheckType.POINT_IN_TIME})
 class VerificationEngine:
     """근거가 확인된 검사만 완료로 판정하는 최소 검증 엔진."""
 
-    version = "baseline-0.2.0"
+    version = "baseline-0.3.0"
 
     def verify(
         self,
@@ -40,6 +42,7 @@ class VerificationEngine:
             point_in_time_resolved = self._check_point_in_time(
                 sources=deduplicated_sources,
                 as_of=as_of,
+                policy=policy,
                 findings=findings,
                 finding_id_factory=finding_id_factory,
             )
@@ -100,6 +103,7 @@ class VerificationEngine:
         *,
         sources: tuple[EvidenceSource, ...],
         as_of: datetime,
+        policy: str,
         findings: list[Finding],
         finding_id_factory: Callable[[str], str],
     ) -> bool:
@@ -118,6 +122,21 @@ class VerificationEngine:
 
         complete = True
         for source in sources:
+            if source.resolution_status is SourceResolutionStatus.UNAVAILABLE:
+                complete = False
+                findings.append(
+                    Finding(
+                        id=finding_id_factory("find"),
+                        category="evidence_resolution_failed",
+                        severity=Severity.MEDIUM,
+                        explanation="근거 자료 Provider에서 Source Metadata를 확인하지 못했습니다.",
+                        check=CheckType.POINT_IN_TIME,
+                        actual=source.resolution_error,
+                        deterministic=True,
+                        evidence_source_ids=(source.id,),
+                    )
+                )
+                continue
             if source.published_at is None:
                 complete = False
                 findings.append(
@@ -134,13 +153,28 @@ class VerificationEngine:
                     )
                 )
                 continue
+            if source.timestamp_basis is SourceTimestampBasis.SEC_ACCEPTANCE_ESTIMATE:
+                findings.append(
+                    Finding(
+                        id=finding_id_factory("find"),
+                        category="estimated_publication_time",
+                        severity=Severity.LOW if policy == "strict" else Severity.INFO,
+                        explanation=(
+                            "SEC는 정확한 공개 시각을 제공하지 않아 acceptance time에 "
+                            "안전 여유를 더한 추정값을 사용했습니다."
+                        ),
+                        check=CheckType.POINT_IN_TIME,
+                        deterministic=True,
+                        evidence_source_ids=(source.id,),
+                    )
+                )
             if source.published_at > as_of:
                 findings.append(
                     Finding(
                         id=finding_id_factory("find"),
                         category="future_information_detected",
                         severity=Severity.HIGH,
-                        explanation=("분석 기준 시점 이후 공개된 자료가 사용되었습니다."),
+                        explanation="분석 기준 시점 이후 공개된 자료가 사용되었습니다.",
                         check=CheckType.POINT_IN_TIME,
                         expected=f"published_at <= {as_of.isoformat()}",
                         actual=source.published_at.isoformat(),
@@ -179,7 +213,7 @@ class VerificationEngine:
             return VerificationStatus.FAILED
         if unresolved:
             return VerificationStatus.INCONCLUSIVE
-        if findings:
+        if any(finding.severity in {Severity.LOW, Severity.MEDIUM} for finding in findings):
             return VerificationStatus.WARNING
         return VerificationStatus.PASSED
 
