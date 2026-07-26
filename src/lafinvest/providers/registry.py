@@ -13,9 +13,7 @@ class EvidenceResolver:
         self._providers = {provider.name: provider for provider in providers}
         self._managed_provider_names = managed_provider_names
 
-    async def resolve_all(
-        self, sources: tuple[EvidenceSource, ...]
-    ) -> tuple[EvidenceSource, ...]:
+    async def resolve_all(self, sources: tuple[EvidenceSource, ...]) -> tuple[EvidenceSource, ...]:
         resolved: list[EvidenceSource] = []
         for source in sources:
             resolved.append(await self.resolve(source))
