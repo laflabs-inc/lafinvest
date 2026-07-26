@@ -48,9 +48,7 @@ class VerificationEngine:
             )
             (resolved if point_in_time_resolved else unresolved).add(CheckType.POINT_IN_TIME)
             if not point_in_time_resolved:
-                limitations.append(
-                    "point_in_time 검증에는 모든 근거의 published_at이 필요합니다."
-                )
+                limitations.append("point_in_time 검증에는 모든 근거의 published_at이 필요합니다.")
 
         for check in checks:
             if check in SUPPORTED_CHECKS:
@@ -132,8 +130,7 @@ class VerificationEngine:
                         category="evidence_resolution_failed",
                         severity=Severity.MEDIUM,
                         explanation=(
-                            "근거 자료 Provider에서 Source Metadata를 "
-                            "확인하지 못했습니다."
+                            "근거 자료 Provider에서 Source Metadata를 확인하지 못했습니다."
                         ),
                         check=CheckType.POINT_IN_TIME,
                         actual=source.resolution_error,
@@ -150,8 +147,7 @@ class VerificationEngine:
                         category="missing_publication_time",
                         severity=Severity.MEDIUM,
                         explanation=(
-                            "근거 자료의 공개 시점이 없어 미래 정보 "
-                            "사용 여부를 판정할 수 없습니다."
+                            "근거 자료의 공개 시점이 없어 미래 정보 사용 여부를 판정할 수 없습니다."
                         ),
                         check=CheckType.POINT_IN_TIME,
                         deterministic=True,
@@ -180,9 +176,7 @@ class VerificationEngine:
                         id=finding_id_factory("find"),
                         category="future_information_detected",
                         severity=Severity.HIGH,
-                        explanation=(
-                            "분석 기준 시점 이후 공개된 자료가 사용되었습니다."
-                        ),
+                        explanation=("분석 기준 시점 이후 공개된 자료가 사용되었습니다."),
                         check=CheckType.POINT_IN_TIME,
                         expected=f"published_at <= {as_of.isoformat()}",
                         actual=source.published_at.isoformat(),
@@ -196,24 +190,21 @@ class VerificationEngine:
     def _unsupported_check_message(check: CheckType) -> str:
         messages = {
             CheckType.CLAIMS: (
-                "Claim Extraction 엔진이 아직 연결되지 않아 주장 단위 검증을 "
-                "완료할 수 없습니다."
+                "Claim Extraction 엔진이 아직 연결되지 않아 주장 단위 검증을 완료할 수 없습니다."
             ),
             CheckType.NUMERIC_ACCURACY: (
                 "SEC/DART Fact와 Formula Engine이 아직 연결되지 않아 수치 정확도를 "
                 "판정하지 않습니다."
             ),
             CheckType.PERIOD_CONSISTENCY: (
-                "Fiscal Period Resolver가 아직 연결되지 않아 기간 일치 여부를 "
-                "판정하지 않습니다."
+                "Fiscal Period Resolver가 아직 연결되지 않아 기간 일치 여부를 판정하지 않습니다."
             ),
             CheckType.CITATION_ENTAILMENT: (
                 "원문 Snapshot과 Entailment Engine이 아직 연결되지 않아 "
                 "인용 적합성을 판정하지 않습니다."
             ),
             CheckType.INTERNAL_CONSISTENCY: (
-                "Claim Graph가 아직 연결되지 않아 문서 내부 일관성을 "
-                "판정하지 않습니다."
+                "Claim Graph가 아직 연결되지 않아 문서 내부 일관성을 판정하지 않습니다."
             ),
         }
         return messages[check]
