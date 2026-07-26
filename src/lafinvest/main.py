@@ -5,6 +5,7 @@ from dataclasses import asdict
 from fastapi import FastAPI, HTTPException, Request, status
 
 from lafinvest.api.schemas import (
+    EvidenceSourceSchema,
     FindingSchema,
     MessageSchema,
     ModelSchema,
@@ -15,7 +16,7 @@ from lafinvest.api.schemas import (
     VerificationSummarySchema,
 )
 from lafinvest.application.services import ResponseService, new_id
-from lafinvest.domain.models import Response, Verification
+from lafinvest.domain.models import EvidenceSource, Finding, Response, Verification
 from lafinvest.infrastructure.memory import (
     InMemoryResponseRepository,
     InMemoryVerificationRepository,
@@ -30,9 +31,15 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     yield
 
 
+def finding_output(finding: Finding) -> FindingSchema:
+    data = asdict(finding)
+    data["evidence_source_ids"] = list(data["evidence_source_ids"])
+    return FindingSchema(**data)
+
+
 def response_output(response: Response, verification: Verification) -> ResponseSchema:
     summary = VerificationSummarySchema(**asdict(verification.summary))
-    findings = [FindingSchema(**asdict(finding)) for finding in verification.findings]
+    findings = [finding_output(finding) for finding in verification.findings]
     return ResponseSchema(
         id=response.id,
         created_at=response.created_at,
@@ -45,6 +52,10 @@ def response_output(response: Response, verification: Verification) -> ResponseS
                 verification_id=verification.id,
                 status=verification.status,
                 score=verification.score,
+                basis=verification.basis,
+                resolved_checks=list(verification.resolved_checks),
+                unresolved_checks=list(verification.unresolved_checks),
+                limitations=list(verification.limitations),
                 summary=summary,
             ),
             *findings,
@@ -61,10 +72,15 @@ def verification_output(verification: Verification) -> VerificationSchema:
         id=verification.id,
         status=verification.status,
         score=verification.score,
+        basis=verification.basis,
         policy=verification.policy,
         checks=list(verification.checks),
+        resolved_checks=list(verification.resolved_checks),
+        unresolved_checks=list(verification.unresolved_checks),
         summary=VerificationSummarySchema(**asdict(verification.summary)),
-        findings=[FindingSchema(**asdict(finding)) for finding in verification.findings],
+        findings=[finding_output(finding) for finding in verification.findings],
+        sources=[EvidenceSourceSchema(**asdict(source)) for source in verification.sources],
+        limitations=list(verification.limitations),
         as_of=verification.as_of,
         created_at=verification.created_at,
         engine={"version": verification.engine_version},
@@ -74,8 +90,8 @@ def verification_output(verification: Verification) -> VerificationSchema:
 def create_app() -> FastAPI:
     app = FastAPI(
         title="Lafinvest Verify API",
-        version="0.1.0",
-        description="Evidence-backed financial AI verification infrastructure.",
+        version="0.2.0",
+        description="근거 중심 금융 AI 검증 인프라",
         lifespan=lifespan,
     )
 
@@ -87,17 +103,30 @@ def create_app() -> FastAPI:
     async def models() -> list[ModelSchema]:
         return [ModelSchema(id="lafinvest-verify-1")]
 
-    @app.post(
-        "/v1/responses", response_model=ResponseSchema, status_code=status.HTTP_201_CREATED
-    )
+    @app.post("/v1/responses", response_model=ResponseSchema, status_code=status.HTTP_201_CREATED)
     async def create_response(request: Request, body: ResponseCreateRequest) -> ResponseSchema:
         service: ResponseService = request.app.state.response_service
+        sources = tuple(
+            EvidenceSource(
+                id=source.id or new_id("src"),
+                provider=source.provider,
+                source_type=source.source_type,
+                authority=source.authority,
+                uri=source.uri,
+                published_at=source.published_at,
+                retrieved_at=source.retrieved_at,
+                content_hash=source.content_hash,
+                revision=source.revision,
+            )
+            for source in body.sources
+        )
         response, verification = await service.create(
             model=body.model,
             input_text=body.input,
             checks=tuple(body.task.checks),
             policy=body.task.policy,
-            sources=tuple(body.sources),
+            sources=sources,
+            as_of=body.task.as_of,
             metadata=body.metadata,
         )
         return response_output(response, verification)

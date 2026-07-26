@@ -1,16 +1,14 @@
-import re
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Protocol
 from uuid import uuid4
 
+from lafinvest.application.verification import VerificationEngine
 from lafinvest.domain.models import (
     CheckType,
-    Finding,
+    EvidenceSource,
     Response,
-    Severity,
     Verification,
     VerificationStatus,
-    VerificationSummary,
 )
 
 
@@ -33,9 +31,11 @@ class ResponseService:
         self,
         responses: ResponseRepository,
         verifications: VerificationRepository,
+        engine: VerificationEngine | None = None,
     ) -> None:
         self.responses = responses
         self.verifications = verifications
+        self.engine = engine or VerificationEngine()
 
     async def create(
         self,
@@ -44,76 +44,36 @@ class ResponseService:
         input_text: str,
         checks: tuple[CheckType, ...],
         policy: str,
-        sources: tuple[str, ...],
+        sources: tuple[EvidenceSource, ...],
+        as_of: datetime,
         metadata: dict[str, str],
     ) -> tuple[Response, Verification]:
-        findings: list[Finding] = []
-        for match in re.finditer(r"(-?\d+(?:\.\d+)?)\s*%", input_text):
-            value = float(match.group(1))
-            if value < -100 or value > 100:
-                findings.append(
-                    Finding(
-                        id=new_id("find"),
-                        category="numeric_range_error",
-                        severity=Severity.CRITICAL,
-                        explanation="Percentage is outside the baseline valid range.",
-                        claim_text=match.group(0),
-                        expected="-100% to 100%",
-                        actual=value,
-                        deterministic=True,
-                    )
-                )
-
-        unsupported = 0
-        if CheckType.CITATION_ENTAILMENT in checks and not sources:
-            unsupported = 1
-            findings.append(
-                Finding(
-                    id=new_id("find"),
-                    category="insufficient_evidence",
-                    severity=Severity.MEDIUM,
-                    explanation="Citation verification requires at least one source.",
-                )
-            )
-
-        if any(f.severity in {Severity.CRITICAL, Severity.HIGH} for f in findings):
-            status = VerificationStatus.FAILED
-        elif unsupported:
-            status = VerificationStatus.INCONCLUSIVE
-        elif findings:
-            status = VerificationStatus.WARNING
-        else:
-            status = VerificationStatus.PASSED
-
-        score = max(0.0, 1.0 - len(findings) * 0.25)
-        verification = Verification(
-            id=new_id("ver"),
-            status=status,
-            score=score,
-            policy=policy,
+        verification = self.engine.verify(
+            verification_id=new_id("ver"),
             checks=checks,
-            summary=VerificationSummary(
-                total_claims=max(1, len(re.findall(r"\d", input_text))),
-                verified=0 if findings else 1,
-                unsupported=unsupported,
-                contradicted=0,
-                numeric_errors=sum(f.category == "numeric_range_error" for f in findings),
-            ),
-            findings=tuple(findings),
-            as_of=datetime.now(UTC),
+            policy=policy,
+            sources=sources,
+            as_of=as_of,
+            finding_id_factory=new_id,
         )
         response = Response(
             id=new_id("resp"),
             model=model,
             input_text=input_text,
             verification_id=verification.id,
-            output_text=(
-                "Verification completed without findings."
-                if not findings
-                else f"Verification completed with {len(findings)} finding(s)."
-            ),
+            output_text=self._output_text(verification),
             metadata=metadata,
         )
         await self.verifications.add(verification)
         await self.responses.add(response)
         return response, verification
+
+    @staticmethod
+    def _output_text(verification: Verification) -> str:
+        if verification.status is VerificationStatus.PASSED:
+            return "요청된 검증을 완료했으며 확인된 문제는 없습니다."
+        if verification.status is VerificationStatus.FAILED:
+            return "검증 결과 중대한 문제가 발견되었습니다."
+        if verification.status is VerificationStatus.WARNING:
+            return "검증은 완료됐지만 확인이 필요한 경고가 있습니다."
+        return "현재 연결된 데이터와 엔진만으로는 요청된 검증을 완료할 수 없습니다."
