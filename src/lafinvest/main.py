@@ -103,9 +103,7 @@ def create_app() -> FastAPI:
     async def models() -> list[ModelSchema]:
         return [ModelSchema(id="lafinvest-verify-1")]
 
-    @app.post(
-        "/v1/responses", response_model=ResponseSchema, status_code=status.HTTP_201_CREATED
-    )
+    @app.post("/v1/responses", response_model=ResponseSchema, status_code=status.HTTP_201_CREATED)
     async def create_response(request: Request, body: ResponseCreateRequest) -> ResponseSchema:
         service: ResponseService = request.app.state.response_service
         sources = tuple(
