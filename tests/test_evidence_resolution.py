@@ -12,7 +12,6 @@ from lafinvest.main import create_app
 from lafinvest.providers.registry import EvidenceResolver
 from lafinvest.providers.sec_edgar import SecEdgarClient, SecEdgarProvider
 
-
 SUBMISSIONS_PAYLOAD = {
     "cik": "320193",
     "name": "Example Corp",
