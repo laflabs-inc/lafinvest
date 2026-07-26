@@ -28,6 +28,10 @@ class SourceRequest(BaseModel):
     content_hash: str | None = Field(default=None, max_length=128)
     metadata_hash: str | None = Field(default=None, max_length=128)
     revision: str | None = Field(default=None, max_length=100)
+    snapshot_uri: str | None = Field(default=None, max_length=2_048)
+    snapshot_type: str | None = Field(default=None, max_length=100)
+    content_type: str | None = Field(default=None, max_length=255)
+    content_size_bytes: int | None = Field(default=None, ge=0)
 
     @field_validator("published_at", "retrieved_at")
     @classmethod
@@ -74,6 +78,10 @@ class EvidenceSourceSchema(BaseModel):
     content_hash: str | None = None
     metadata_hash: str | None = None
     revision: str | None = None
+    snapshot_uri: str | None = None
+    snapshot_type: str | None = None
+    content_type: str | None = None
+    content_size_bytes: int | None = None
     resolution_status: SourceResolutionStatus
     resolution_error: str | None = None
     timestamp_basis: SourceTimestampBasis

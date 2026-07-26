@@ -7,7 +7,9 @@ def test_health(client: TestClient) -> None:
     assert response.json() == {"status": "ok"}
 
 
-def test_unimplemented_checks_are_inconclusive(client: TestClient) -> None:
+def test_unimplemented_checks_are_inconclusive(
+    client: TestClient,
+) -> None:
     created = client.post(
         "/v1/responses",
         json={
@@ -15,7 +17,10 @@ def test_unimplemented_checks_are_inconclusive(client: TestClient) -> None:
             "input": "A사의 매출은 전년 대비 120% 증가했습니다.",
             "task": {
                 "type": "financial_verification",
-                "checks": ["numeric_accuracy", "citation_entailment"],
+                "checks": [
+                    "numeric_accuracy",
+                    "citation_entailment",
+                ],
                 "policy": "strict",
                 "as_of": "2026-07-26T00:00:00Z",
             },
@@ -39,7 +44,9 @@ def test_unimplemented_checks_are_inconclusive(client: TestClient) -> None:
     assert fetched.json()["id"] == body["id"]
 
 
-def test_point_in_time_passes_with_published_source(client: TestClient) -> None:
+def test_point_in_time_passes_with_published_source(
+    client: TestClient,
+) -> None:
     response = client.post(
         "/v1/responses",
         json={
@@ -69,7 +76,9 @@ def test_point_in_time_passes_with_published_source(client: TestClient) -> None:
     assert result["resolved_checks"] == ["point_in_time"]
 
 
-def test_point_in_time_rejects_future_source(client: TestClient) -> None:
+def test_point_in_time_rejects_future_source(
+    client: TestClient,
+) -> None:
     response = client.post(
         "/v1/responses",
         json={
@@ -87,6 +96,7 @@ def test_point_in_time_rejects_future_source(client: TestClient) -> None:
                     "uri": "sec://0000000000/10-k/2026",
                     "published_at": "2026-01-29T21:00:00Z",
                     "content_hash": "sha256:abc123",
+                    "snapshot_uri": ("customer://snapshots/sha256/abc123"),
                 }
             ],
         },
@@ -100,7 +110,9 @@ def test_point_in_time_rejects_future_source(client: TestClient) -> None:
     assert any(item.get("category") == "future_information_detected" for item in body["output"])
 
 
-def test_missing_publication_time_is_inconclusive(client: TestClient) -> None:
+def test_missing_publication_time_is_inconclusive(
+    client: TestClient,
+) -> None:
     response = client.post(
         "/v1/responses",
         json={
@@ -125,7 +137,9 @@ def test_missing_publication_time_is_inconclusive(client: TestClient) -> None:
     assert result["unresolved_checks"] == ["point_in_time"]
 
 
-def test_verification_resource_exposes_basis_and_sources(client: TestClient) -> None:
+def test_verification_resource_exposes_basis_and_sources(
+    client: TestClient,
+) -> None:
     created = client.post(
         "/v1/responses",
         json={
@@ -149,12 +163,14 @@ def test_verification_resource_exposes_basis_and_sources(client: TestClient) -> 
     fetched = client.get(f"/v1/verifications/{verification_id}")
     assert fetched.status_code == 200
     body = fetched.json()
-    assert body["engine"]["version"] == "baseline-0.3.0"
+    assert body["engine"]["version"] == "baseline-0.4.0"
     assert body["basis"] == "source_referenced"
     assert body["sources"][0]["provider"] == "fred"
 
 
-def test_unconfigured_sec_provider_is_explicitly_inconclusive(client: TestClient) -> None:
+def test_unconfigured_sec_provider_is_explicitly_inconclusive(
+    client: TestClient,
+) -> None:
     response = client.post(
         "/v1/responses",
         json={
@@ -168,7 +184,7 @@ def test_unconfigured_sec_provider_is_explicitly_inconclusive(client: TestClient
                     "provider": "sec_edgar",
                     "source_type": "regulatory_filing",
                     "authority": "primary",
-                    "uri": "sec://filing/320193/0000320193-26-000001",
+                    "uri": ("sec://filing/320193/0000320193-26-000001"),
                 }
             ],
         },
@@ -179,8 +195,9 @@ def test_unconfigured_sec_provider_is_explicitly_inconclusive(client: TestClient
     verification_id = result["verification_id"]
 
     verification = client.get(f"/v1/verifications/{verification_id}").json()
-    assert verification["sources"][0]["resolution_status"] == "unavailable"
-    assert verification["sources"][0]["resolution_error"] == "provider_not_configured"
+    source = verification["sources"][0]
+    assert source["resolution_status"] == "unavailable"
+    assert source["resolution_error"] == "provider_not_configured"
     assert any(
         finding["category"] == "evidence_resolution_failed" for finding in verification["findings"]
     )
