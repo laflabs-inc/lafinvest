@@ -182,6 +182,5 @@ def test_unconfigured_sec_provider_is_explicitly_inconclusive(client: TestClient
     assert verification["sources"][0]["resolution_status"] == "unavailable"
     assert verification["sources"][0]["resolution_error"] == "provider_not_configured"
     assert any(
-        finding["category"] == "evidence_resolution_failed"
-        for finding in verification["findings"]
+        finding["category"] == "evidence_resolution_failed" for finding in verification["findings"]
     )

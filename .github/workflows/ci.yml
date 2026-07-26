@@ -19,16 +19,6 @@ jobs:
           cache: pip
       - run: python -m pip install --upgrade pip
       - run: pip install -e '.[dev]'
-      - name: Apply Ruff safe fixes
-        run: |
-          ruff check . --fix
-          ruff format .
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ruff-fixed-source
-          path: |
-            src
-            tests
       - run: ruff check .
       - run: ruff format --check .
       - run: mypy src
