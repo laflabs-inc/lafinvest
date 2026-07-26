@@ -97,9 +97,7 @@ def test_point_in_time_rejects_future_source(client: TestClient) -> None:
     assert result["status"] == "failed"
     assert result["score"] == 0.0
     assert result["basis"] == "source_snapshot"
-    assert any(
-        item.get("category") == "future_information_detected" for item in body["output"]
-    )
+    assert any(item.get("category") == "future_information_detected" for item in body["output"])
 
 
 def test_missing_publication_time_is_inconclusive(client: TestClient) -> None:
