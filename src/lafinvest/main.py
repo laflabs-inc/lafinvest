@@ -1,5 +1,6 @@
-from contextlib import asynccontextmanager
 from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from dataclasses import asdict
 
 from fastapi import FastAPI, HTTPException, Request, status
 
@@ -30,8 +31,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 
 def response_output(response: Response, verification: Verification) -> ResponseSchema:
-    summary = VerificationSummarySchema(**verification.summary.__dict__)
-    findings = [FindingSchema(**finding.__dict__) for finding in verification.findings]
+    summary = VerificationSummarySchema(**asdict(verification.summary))
+    findings = [FindingSchema(**asdict(finding)) for finding in verification.findings]
     return ResponseSchema(
         id=response.id,
         created_at=response.created_at,
@@ -62,8 +63,8 @@ def verification_output(verification: Verification) -> VerificationSchema:
         score=verification.score,
         policy=verification.policy,
         checks=list(verification.checks),
-        summary=VerificationSummarySchema(**verification.summary.__dict__),
-        findings=[FindingSchema(**finding.__dict__) for finding in verification.findings],
+        summary=VerificationSummarySchema(**asdict(verification.summary)),
+        findings=[FindingSchema(**asdict(finding)) for finding in verification.findings],
         as_of=verification.as_of,
         created_at=verification.created_at,
         engine={"version": verification.engine_version},
