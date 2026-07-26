@@ -47,9 +47,7 @@ def parse_sec_filing_uri(uri: str) -> tuple[str, str]:
         )
     segments = [segment for segment in parsed.path.split("/") if segment]
     if len(segments) != 2:
-        raise InvalidEvidenceReferenceError(
-            "SEC filing URI must include CIK and accession number"
-        )
+        raise InvalidEvidenceReferenceError("SEC filing URI must include CIK and accession number")
     cik = normalize_cik(segments[0])
     accession_number = segments[1]
     if not _ACCESSION_PATTERN.fullmatch(accession_number):
