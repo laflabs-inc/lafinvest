@@ -25,6 +25,7 @@ from lafinvest.infrastructure.memory import (
 from lafinvest.providers.base import EvidenceProvider
 from lafinvest.providers.registry import EvidenceResolver
 from lafinvest.providers.sec_edgar import SecEdgarClient, SecEdgarProvider
+from lafinvest.storage.snapshots import LocalContentAddressedStore
 
 
 def _build_lifespan(
@@ -42,11 +43,19 @@ def _build_lifespan(
                 sec_client = SecEdgarClient(
                     user_agent=settings.sec_user_agent,
                     base_url=settings.sec_base_url,
+                    archives_base_url=settings.sec_archives_base_url,
                     timeout_seconds=settings.sec_timeout_seconds,
                     requests_per_second=settings.sec_requests_per_second,
                     cache_ttl_seconds=settings.sec_cache_ttl_seconds,
+                    max_snapshot_bytes=settings.sec_max_snapshot_bytes,
                 )
-                providers = (SecEdgarProvider(sec_client),)
+                snapshot_store = LocalContentAddressedStore(settings.snapshot_directory)
+                providers = (
+                    SecEdgarProvider(
+                        sec_client,
+                        snapshot_store,
+                    ),
+                )
             app.state.response_service = ResponseService(
                 InMemoryResponseRepository(),
                 InMemoryVerificationRepository(),
@@ -67,7 +76,10 @@ def finding_output(finding: Finding) -> FindingSchema:
     return FindingSchema(**data)
 
 
-def response_output(response: Response, verification: Verification) -> ResponseSchema:
+def response_output(
+    response: Response,
+    verification: Verification,
+) -> ResponseSchema:
     summary = VerificationSummarySchema(**asdict(verification.summary))
     findings = [finding_output(finding) for finding in verification.findings]
     return ResponseSchema(
@@ -91,13 +103,20 @@ def response_output(response: Response, verification: Verification) -> ResponseS
             *findings,
             MessageSchema(
                 id=new_id("msg"),
-                content=[{"type": "output_text", "text": response.output_text}],
+                content=[
+                    {
+                        "type": "output_text",
+                        "text": response.output_text,
+                    }
+                ],
             ),
         ],
     )
 
 
-def verification_output(verification: Verification) -> VerificationSchema:
+def verification_output(
+    verification: Verification,
+) -> VerificationSchema:
     return VerificationSchema(
         id=verification.id,
         status=verification.status,
@@ -125,9 +144,12 @@ def create_app(
     resolved_settings = settings or Settings()
     app = FastAPI(
         title="Lafinvest Verify API",
-        version="0.3.0",
+        version="0.4.0",
         description="근거 중심 금융 AI 검증 인프라",
-        lifespan=_build_lifespan(resolved_settings, response_service),
+        lifespan=_build_lifespan(
+            resolved_settings,
+            response_service,
+        ),
     )
 
     @app.get("/healthz")
@@ -138,8 +160,15 @@ def create_app(
     async def models() -> list[ModelSchema]:
         return [ModelSchema(id="lafinvest-verify-1")]
 
-    @app.post("/v1/responses", response_model=ResponseSchema, status_code=status.HTTP_201_CREATED)
-    async def create_response(request: Request, body: ResponseCreateRequest) -> ResponseSchema:
+    @app.post(
+        "/v1/responses",
+        response_model=ResponseSchema,
+        status_code=status.HTTP_201_CREATED,
+    )
+    async def create_response(
+        request: Request,
+        body: ResponseCreateRequest,
+    ) -> ResponseSchema:
         service: ResponseService = request.app.state.response_service
         sources = tuple(
             EvidenceSource(
@@ -153,6 +182,10 @@ def create_app(
                 content_hash=source.content_hash,
                 metadata_hash=source.metadata_hash,
                 revision=source.revision,
+                snapshot_uri=source.snapshot_uri,
+                snapshot_type=source.snapshot_type,
+                content_type=source.content_type,
+                content_size_bytes=source.content_size_bytes,
             )
             for source in body.sources
         )
@@ -167,23 +200,44 @@ def create_app(
         )
         return response_output(response, verification)
 
-    @app.get("/v1/responses/{response_id}", response_model=ResponseSchema)
-    async def get_response(request: Request, response_id: str) -> ResponseSchema:
+    @app.get(
+        "/v1/responses/{response_id}",
+        response_model=ResponseSchema,
+    )
+    async def get_response(
+        request: Request,
+        response_id: str,
+    ) -> ResponseSchema:
         service: ResponseService = request.app.state.response_service
         response = await service.responses.get(response_id)
         if response is None:
-            raise HTTPException(status_code=404, detail="response_not_found")
+            raise HTTPException(
+                status_code=404,
+                detail="response_not_found",
+            )
         verification = await service.verifications.get(response.verification_id)
         if verification is None:
-            raise HTTPException(status_code=500, detail="verification_not_found")
+            raise HTTPException(
+                status_code=500,
+                detail="verification_not_found",
+            )
         return response_output(response, verification)
 
-    @app.get("/v1/verifications/{verification_id}", response_model=VerificationSchema)
-    async def get_verification(request: Request, verification_id: str) -> VerificationSchema:
+    @app.get(
+        "/v1/verifications/{verification_id}",
+        response_model=VerificationSchema,
+    )
+    async def get_verification(
+        request: Request,
+        verification_id: str,
+    ) -> VerificationSchema:
         service: ResponseService = request.app.state.response_service
         verification = await service.verifications.get(verification_id)
         if verification is None:
-            raise HTTPException(status_code=404, detail="verification_not_found")
+            raise HTTPException(
+                status_code=404,
+                detail="verification_not_found",
+            )
         return verification_output(verification)
 
     return app

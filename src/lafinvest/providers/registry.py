@@ -13,18 +13,23 @@ class EvidenceResolver:
         self._providers = {provider.name: provider for provider in providers}
         self._managed_provider_names = managed_provider_names
 
-    async def resolve_all(self, sources: tuple[EvidenceSource, ...]) -> tuple[EvidenceSource, ...]:
+    async def resolve_all(
+        self,
+        sources: tuple[EvidenceSource, ...],
+    ) -> tuple[EvidenceSource, ...]:
         resolved: list[EvidenceSource] = []
         for source in sources:
             resolved.append(await self.resolve(source))
         return tuple(resolved)
 
     async def resolve(self, source: EvidenceSource) -> EvidenceSource:
-        if source.published_at is not None:
+        if source.content_hash is not None:
             return source
 
         provider = self._providers.get(source.provider)
         if provider is None:
+            if source.published_at is not None:
+                return source
             if source.provider in self._managed_provider_names:
                 return replace(
                     source,

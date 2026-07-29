@@ -71,6 +71,10 @@ class EvidenceSource:
     content_hash: str | None = None
     metadata_hash: str | None = None
     revision: str | None = None
+    snapshot_uri: str | None = None
+    snapshot_type: str | None = None
+    content_type: str | None = None
+    content_size_bytes: int | None = None
     resolution_status: SourceResolutionStatus = SourceResolutionStatus.PROVIDED
     resolution_error: str | None = None
     timestamp_basis: SourceTimestampBasis = SourceTimestampBasis.PROVIDED
@@ -115,7 +119,7 @@ class Verification:
     limitations: tuple[str, ...]
     as_of: datetime
     created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
-    engine_version: str = "baseline-0.3.0"
+    engine_version: str = "baseline-0.4.0"
 
 
 @dataclass(frozen=True, slots=True)

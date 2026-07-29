@@ -2,7 +2,7 @@
 
 ## 현재 판단
 
-기초 API와 검증 판정 정책은 안정화됐으며, 공식 데이터 Adapter를 추가할 수 있는 단계입니다. 다만 수치 검증은 Source Metadata만으로 수행할 수 없으므로 **원문 Snapshot·Fact 정규화·기간 해석**이 선행돼야 합니다.
+기초 API, 검증 판정 정책, SEC Metadata Adapter와 원문 Snapshot 기반이 안정화됐습니다. 이제 원문 재현성이 확보됐으므로 **Company Facts 정규화와 Fiscal Period 해석**으로 진행할 수 있습니다.
 
 ## Milestone 0 — 기초 구조
 
@@ -25,7 +25,8 @@
 - [x] Provider 실패를 명시하는 Source Resolution 상태
 - [x] SEC Acceptance Time 기반 보수적 공개 시점 추정
 - [ ] SEC 과거 Submission 보조 파일 조회
-- [ ] SEC Filing 원문 다운로드와 Content-addressed Snapshot
+- [x] SEC Complete Submission 원문 다운로드
+- [x] Content-addressed Snapshot과 `content_hash`
 - [ ] SEC Company Facts 정규화
 - [ ] Open DART 공시 Metadata Adapter
 - [ ] Open DART 원문 XML Snapshot
@@ -33,7 +34,7 @@
 ## Milestone 2 — Numeric Verification MVP
 
 - [ ] PostgreSQL와 Migration
-- [ ] Object Storage
+- [ ] Production Object Storage Adapter
 - [ ] 미국·한국 Entity Resolver
 - [ ] Fiscal Period Resolver
 - [ ] XBRL / DART Fact Mapper
@@ -70,10 +71,10 @@
 
 ## 다음 권장 Step
 
-1. SEC Filing 원문 Snapshot 저장
-2. Company Facts의 최소 Fact Schema 정의
-3. `Revenue`, `OperatingIncome`, `NetIncome` 세 Metric부터 정규화
-4. Fiscal Period Resolver 연결
-5. 첫 번째 결정론적 수치 검증 구현
+1. Company Facts의 최소 Fact Schema 정의
+2. `Revenue`, `OperatingIncome`, `NetIncome` 세 Metric 정규화
+3. Fiscal Period Resolver 연결
+4. 첫 번째 결정론적 수치 검증 구현
+5. SEC 과거 Submission 보조 파일 조회
 
-PostgreSQL은 Source와 Verification 이력을 영속화하기 직전에 도입하고, 현재 단계에서는 Domain Contract와 Adapter 정확성을 먼저 검증합니다.
+Local filesystem Snapshot Store는 개발 단계의 Adapter입니다. 운영 배포 전에는 S3-compatible Object Storage Adapter와 PostgreSQL Metadata 영속화를 추가해야 합니다.

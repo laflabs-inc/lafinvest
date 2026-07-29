@@ -8,6 +8,7 @@ __pycache__/
 htmlcov/
 .venv/
 .env
+.lafinvest/
 .idea/
 .vscode/
 dist/
